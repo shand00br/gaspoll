@@ -1,0 +1,6 @@
+{
+  "name": "Gaspol Party",
+  "description": "Game balap rintangan 3D seru ala Stumble Guys yang bisa dimainkan ramai-ramai hingga 32 pemain (minimal 15 pemain dengan dukungan bot otomatis).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
