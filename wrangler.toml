@@ -1,0 +1,17 @@
+name = "gaspol-party"
+main = "worker/index.ts"
+compatibility_date = "2025-04-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[durable_objects]
+bindings = [
+  { name = "GAME_LOBBY", class_name = "GameLobbyDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameLobbyDO"]

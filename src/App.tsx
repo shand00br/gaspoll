@@ -136,10 +136,14 @@ export default function App() {
     };
   }, []);
 
+  // Optional external backend URL when frontend is hosted separately (e.g., https://gaspol-party.onrender.com)
+  const rawBackendUrl = (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim().replace(/\/+$/, '') || '';
+  const apiBase = rawBackendUrl;
+
   // Fetch public active rooms on landing
   const fetchRooms = useCallback(async () => {
     try {
-      const res = await fetch('/api/rooms');
+      const res = await fetch(`${apiBase}/api/rooms`);
       if (res.ok) {
         const data = (await res.json()) as { rooms: PublicRoomSummary[] };
         setPublicRooms(data.rooms || []);
@@ -147,7 +151,7 @@ export default function App() {
     } catch {
       // ignore
     }
-  }, []);
+  }, [apiBase]);
 
   useEffect(() => {
     if (room) return;
@@ -169,8 +173,13 @@ export default function App() {
     }
     return new Promise((resolve, reject) => {
       setConnecting(true);
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws`;
+      let wsUrl: string;
+      if (rawBackendUrl) {
+        wsUrl = `${rawBackendUrl.replace(/^http/i, 'ws')}/ws`;
+      } else {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        wsUrl = `${protocol}//${window.location.host}/ws`;
+      }
       const ws = new WebSocket(wsUrl);
 
       ws.onopen = () => {
@@ -263,11 +272,13 @@ export default function App() {
 
       ws.onerror = () => {
         setConnecting(false);
-        setErrorMsg('Gagal terhubung ke server permainan.');
+        setErrorMsg(
+          `Gagal terhubung ke server permainan (${wsUrl}). Pastikan hosting mendukung Node.js + WebSocket.`
+        );
         reject(new Error('WebSocket error'));
       };
     });
-  }, [pushToast]);
+  }, [pushToast, rawBackendUrl]);
 
   // Clean up socket on unmount
   useEffect(() => {

@@ -1,4 +1,3 @@
-import { WebSocket } from 'ws';
 import {
   BOT_NAMES,
   MAX_PLAYERS,
@@ -29,9 +28,17 @@ import {
   type CourseDef,
 } from '../shared/course.ts';
 
+export interface SocketLike {
+  readonly readyState: number;
+  send(data: string): void;
+  on?: (event: string, listener: (...args: unknown[]) => void) => void;
+}
+
+const SOCKET_OPEN = 1;
+
 interface ServerPlayer {
   meta: PlayerMeta;
-  ws: WebSocket | null;
+  ws: SocketLike | null;
   x: number;
   y: number;
   z: number;
@@ -114,7 +121,7 @@ function generateId(prefix = 'p'): string {
 
 export class GameServer {
   private rooms = new Map<string, Room>();
-  private socketToPlayer = new Map<WebSocket, { roomCode: string; playerId: string }>();
+  private socketToPlayer = new Map<SocketLike, { roomCode: string; playerId: string }>();
   private intervalId: ReturnType<typeof setInterval> | null = null;
   private lastTickTime = Date.now();
   private simAccum = 0;
@@ -158,27 +165,39 @@ export class GameServer {
     return list.sort((a, b) => b.humanPlayers - a.humanPlayers).slice(0, 12);
   }
 
-  handleConnection(ws: WebSocket): void {
-    ws.on('message', (raw) => {
-      try {
-        const msg = JSON.parse(String(raw)) as ClientMessage;
-        this.handleMessage(ws, msg);
-      } catch {
-        this.send(ws, { type: 'error', message: 'Format pesan tidak valid.' });
-      }
-    });
-
-    ws.on('close', () => {
-      this.handleDisconnect(ws);
-    });
-
-    ws.on('error', () => {
-      this.handleDisconnect(ws);
-    });
+  handleConnection(ws: SocketLike): void {
+    if (typeof ws.on === 'function') {
+      ws.on('message', (raw: unknown) => {
+        this.handleRawMessage(ws, String(raw));
+      });
+      ws.on('close', () => {
+        this.handleSocketClose(ws);
+      });
+      ws.on('error', () => {
+        this.handleSocketClose(ws);
+      });
+    }
   }
 
-  private send(ws: WebSocket | null, msg: ServerMessage): void {
-    if (ws && ws.readyState === WebSocket.OPEN) {
+  handleRawMessage(ws: SocketLike, raw: string): void {
+    try {
+      const msg = JSON.parse(raw) as ClientMessage;
+      this.handleMessage(ws, msg);
+    } catch {
+      this.send(ws, { type: 'error', message: 'Format pesan tidak valid.' });
+    }
+  }
+
+  handleSocketClose(ws: SocketLike): void {
+    this.handleDisconnect(ws);
+  }
+
+  hasActiveRooms(): boolean {
+    return this.rooms.size > 0;
+  }
+
+  private send(ws: SocketLike | null, msg: ServerMessage): void {
+    if (ws && ws.readyState === SOCKET_OPEN) {
       try {
         ws.send(JSON.stringify(msg));
       } catch {
@@ -190,7 +209,7 @@ export class GameServer {
   private broadcast(room: Room, msg: ServerMessage): void {
     const data = JSON.stringify(msg);
     for (const p of room.players.values()) {
-      if (p.ws && p.ws.readyState === WebSocket.OPEN) {
+      if (p.ws && p.ws.readyState === SOCKET_OPEN) {
         try {
           p.ws.send(data);
         } catch {
@@ -263,7 +282,7 @@ export class GameServer {
 
   private createPlayer(
     id: string,
-    ws: WebSocket | null,
+    ws: SocketLike | null,
     name: string,
     color: string,
     accent: string,
@@ -357,7 +376,7 @@ export class GameServer {
     return false;
   }
 
-  private removeExistingBinding(ws: WebSocket): void {
+  private removeExistingBinding(ws: SocketLike): void {
     const existing = this.socketToPlayer.get(ws);
     if (existing) {
       this.handleDisconnect(ws);
@@ -399,7 +418,7 @@ export class GameServer {
     });
   }
 
-  private handleMessage(ws: WebSocket, msg: ClientMessage): void {
+  private handleMessage(ws: SocketLike, msg: ClientMessage): void {
     switch (msg.type) {
       case 'room:create': {
         this.removeExistingBinding(ws);
@@ -585,7 +604,7 @@ export class GameServer {
 
   private joinRoom(
     room: Room,
-    ws: WebSocket,
+    ws: SocketLike,
     msg: { name: string; color: string; accent: string; hat: HatId }
   ): void {
     const humanCount = Array.from(room.players.values()).filter((p) => !p.meta.isBot).length;
@@ -631,7 +650,7 @@ export class GameServer {
     this.broadcastRoom(room);
   }
 
-  private getPlayerContext(ws: WebSocket): { room: Room; player: ServerPlayer } | null {
+  private getPlayerContext(ws: SocketLike): { room: Room; player: ServerPlayer } | null {
     const binding = this.socketToPlayer.get(ws);
     if (!binding) return null;
     const room = this.rooms.get(binding.roomCode);
@@ -641,7 +660,7 @@ export class GameServer {
     return { room, player };
   }
 
-  private handleDisconnect(ws: WebSocket): void {
+  private handleDisconnect(ws: SocketLike): void {
     const binding = this.socketToPlayer.get(ws);
     if (!binding) return;
     this.socketToPlayer.delete(ws);
